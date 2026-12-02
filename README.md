@@ -2,6 +2,10 @@
 
 在 macOS 上用 Spotlight 快速打开常用网址：输入名称开头几个字，回车，网址就在浏览器里打开。体验接近 Alfred / uTools 的「网页快开」，但不需要常驻任何第三方启动器。
 
+> ✨ 本项目通过 **[Prompt2App](https://prompt2app.dev)** 在线生成：一句话描述想要的软件，AI 自动写出完整工程并打包。想要类似的软件？[一句话生成一个 →](https://prompt2app.dev/create)
+> <br/>
+> Generated online with **[Prompt2App](https://prompt2app.dev)** — describe the app you want in one sentence and AI builds it.
+
 ## 功能
 
 - 按 `⌘ 空格` 输入名称回车，就能打开对应网址，用的是系统自带的 Spotlight，不用额外装启动器
