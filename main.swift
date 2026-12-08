@@ -423,6 +423,161 @@ func syncAllKeywords(_ links: [WebLink]) {
     }
 }
 
+// MARK: - 检查更新（纯函数，测试见 tests/run.sh）
+// UPDATE-PURE-BEGIN
+
+/// prompt2app.dev 上的最新版本信息（latest.json）
+struct LatestRelease: Decodable {
+    let version: String
+    let notes: [String: [String]]?
+    let page: [String: String]?
+    let downloads: [String: String]?
+}
+
+/// "1.10.0" → [1, 10, 0]；开头的 v 和 -beta 之类的后缀忽略
+func versionParts(_ v: String) -> [Int] {
+    var s = v.trimmingCharacters(in: .whitespaces)
+    if s.first == "v" || s.first == "V" { s.removeFirst() }
+    return s.split(separator: ".").map { Int($0.prefix { ("0"..."9").contains($0) }) ?? 0 }
+}
+
+/// a 比 b 新返回 true：逐段按数字比较，1.10.0 > 1.9.0，1.2 和 1.2.0 相同
+func isNewerVersion(_ a: String, than b: String) -> Bool {
+    let x = versionParts(a), y = versionParts(b)
+    for i in 0..<max(x.count, y.count) {
+        let p = i < x.count ? x[i] : 0, q = i < y.count ? y[i] : 0
+        if p != q { return p > q }
+    }
+    return false
+}
+
+/// 解析 latest.json；格式不对或版本号无效返回 nil
+func parseLatestRelease(_ data: Data) -> LatestRelease? {
+    guard let r = try? JSONDecoder().decode(LatestRelease.self, from: data),
+          r.version.first?.isNumber == true || r.version.first == "v",
+          versionParts(r.version).contains(where: { $0 > 0 }) else { return nil }
+    return r
+}
+
+/// 系统首选语言是中文 / 英文 / 日文就用它，其他语言用中文
+func updateLanguage(_ preferred: [String]) -> String {
+    let first = preferred.first?.lowercased() ?? ""
+    return ["zh", "en", "ja"].first { first.hasPrefix($0) } ?? "zh"
+}
+
+/// 最多 3 条更新说明，当前语言没有就用中文
+func releaseNotes(_ r: LatestRelease, lang: String) -> [String] {
+    let notes = r.notes?[lang].flatMap { $0.isEmpty ? nil : $0 } ?? r.notes?["zh"] ?? []
+    return Array(notes.prefix(3))
+}
+
+/// 下载地址：优先本机架构的安装包，没有就打开介绍页；只接受 http(s)
+func releaseURL(_ r: LatestRelease, lang: String, arm64: Bool, slug: String) -> URL {
+    let candidates = [r.downloads?[arm64 ? "mac-arm64" : "mac-x64"], r.page?[lang], r.page?["zh"]]
+    for case let s? in candidates {
+        if let u = URL(string: s), ["https", "http"].contains(u.scheme?.lowercased() ?? "") { return u }
+    }
+    return URL(string: "https://prompt2app.dev/apps/\(slug)/")!
+}
+
+// UPDATE-PURE-END
+
+/// 新增的更新提示按系统语言显示中 / 英 / 日
+let uiLang = updateLanguage(Locale.preferredLanguages)
+func tr(_ zh: String, _ en: String, _ ja: String) -> String {
+    uiLang == "en" ? en : uiLang == "ja" ? ja : zh
+}
+
+/// 启动 15 秒后、之后每 12 小时检查一次新版本。只发一个普通 GET，不带任何标识。
+/// 测试时可改地址：环境变量 P2A_UPDATE_URL，或 defaults write local.weblink.manager UpdateURL <地址>
+@MainActor
+final class Updater: ObservableObject {
+    static let slug = "weblink-launcher"
+    @Published private(set) var available: LatestRelease?
+    private let skipKey = "SkippedUpdateVersion"
+    private var timers: [Timer] = []
+    let current = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
+
+    private var feedURL: URL? {
+        URL(string: ProcessInfo.processInfo.environment["P2A_UPDATE_URL"]
+            ?? UserDefaults.standard.string(forKey: "UpdateURL")
+            ?? "https://prompt2app.dev/apps/\(Self.slug)/latest.json")
+    }
+
+    init() {
+        for (delay, repeats) in [(15.0, false), (12 * 3600.0, true)] {
+            timers.append(Timer.scheduledTimer(withTimeInterval: delay, repeats: repeats) { [weak self] _ in
+                MainActor.assumeIsolated { self?.check(manual: false) }
+            })
+        }
+    }
+
+    func check(manual: Bool) {
+        guard let url = feedURL else { return }
+        Task {
+            let r = await Self.fetch(url)
+            self.handle(r, manual: manual)
+        }
+    }
+
+    private nonisolated static func fetch(_ url: URL) async -> LatestRelease? {
+        let req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
+        guard let (data, resp) = try? await URLSession(configuration: .ephemeral).data(for: req),
+              (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return parseLatestRelease(data)
+    }
+
+    private func handle(_ r: LatestRelease?, manual: Bool) {
+        guard let r else {   // 404、断网等：自动检查时什么也不提示
+            if manual {
+                message(tr("检查更新失败", "Couldn't check for updates", "アップデートを確認できませんでした"),
+                        tr("暂时无法获取最新版本信息，请稍后再试。", "Please try again later.", "しばらくしてからもう一度お試しください。"))
+            }
+            return
+        }
+        guard isNewerVersion(r.version, than: current) else {
+            available = nil
+            if manual { message(tr("已是最新版本", "You're up to date", "最新バージョンです"), tr("网页快开", "Weblink Launcher", "Weblink Launcher") + " \(current)") }
+            return
+        }
+        available = UserDefaults.standard.string(forKey: skipKey) == r.version && !manual ? nil : r
+        if manual { showAlert(r) }
+    }
+
+    func showAlert(_ r: LatestRelease) {
+        let alert = NSAlert()
+        alert.messageText = tr("新版本 \(r.version) 可用", "Version \(r.version) is available",
+                               "新しいバージョン \(r.version) があります")
+        let notes = releaseNotes(r, lang: uiLang).map { "• " + $0 }.joined(separator: "\n")
+        alert.informativeText = tr("当前版本 \(current)", "You have \(current).", "現在のバージョン \(current)")
+            + (notes.isEmpty ? "" : "\n\n" + notes)
+        alert.addButton(withTitle: tr("下载更新", "Download", "ダウンロード"))
+        alert.addButton(withTitle: tr("跳过此版本", "Skip This Version", "このバージョンをスキップ"))
+        alert.addButton(withTitle: tr("稍后", "Later", "後で"))
+        switch alert.runModal() {
+        case .alertFirstButtonReturn:
+            #if arch(arm64)
+            let arm64 = true
+            #else
+            let arm64 = false
+            #endif
+            NSWorkspace.shared.open(releaseURL(r, lang: uiLang, arm64: arm64, slug: Self.slug))
+        case .alertSecondButtonReturn:
+            UserDefaults.standard.set(r.version, forKey: skipKey)
+            available = nil
+        default:
+            break
+        }
+    }
+
+    private func message(_ title: String, _ text: String) {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = text
+        alert.runModal()
+    }
+}
+
 // MARK: - 状态
 
 @MainActor
@@ -511,6 +666,7 @@ enum EditTarget: Identifiable {
 
 struct ContentView: View {
     @EnvironmentObject var store: Store
+    @EnvironmentObject var updater: Updater
 
     var body: some View {
         VStack(spacing: 0) {
@@ -528,6 +684,19 @@ struct ContentView: View {
             }
             .padding(16)
             Divider()
+
+            if let r = updater.available {
+                HStack(spacing: 8) {
+                    Image(systemName: "arrow.down.circle").foregroundStyle(Color.accentColor)
+                    Text(tr("新版本 \(r.version) 可用", "Version \(r.version) is available", "新しいバージョン \(r.version) があります"))
+                        .font(.callout)
+                    Spacer()
+                    Button(tr("查看…", "Details…", "詳細…")) { updater.showAlert(r) }.controlSize(.small)
+                }
+                .padding(.horizontal, 16).padding(.vertical, 8)
+                .background(Color.accentColor.opacity(0.08))
+                Divider()
+            }
 
             if store.links.isEmpty {
                 VStack(spacing: 8) {
@@ -827,6 +996,7 @@ func cli() -> Bool {
 @main
 struct WebLinkManagerApp: App {
     @StateObject private var store: Store
+    @StateObject private var updater = Updater()
 
     init() {
         _ = cli()
@@ -835,8 +1005,13 @@ struct WebLinkManagerApp: App {
 
     var body: some Scene {
         WindowGroup("网页快开") {
-            ContentView().environmentObject(store)
+            ContentView().environmentObject(store).environmentObject(updater)
         }
         .windowResizability(.contentMinSize)
+        .commands {
+            CommandGroup(after: .appInfo) {
+                Button(tr("检查更新…", "Check for Updates…", "アップデートを確認…")) { updater.check(manual: true) }
+            }
+        }
     }
 }

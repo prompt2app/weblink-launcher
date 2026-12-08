@@ -15,6 +15,7 @@
 - 自动抓取网站图标；网站图标太小时，用网站主色生成文字图标
 - 提供命令行，方便批量导入，比如从 uTools「网页快开」迁移过来
 - 只有一个 Swift 源文件，不依赖任何第三方库
+- 有新版本时管理器顶部会提示，也可以在菜单「网页快开管理 → 检查更新…」手动检查
 
 ## 截图
 
@@ -96,6 +97,7 @@ rm -rf ~/Applications/网页快开 ~/Library/Application\ Support/网页快开
 ```
 main.swift   管理器全部源码：数据存储、图标抓取与绘制、入口生成、SwiftUI 界面、命令行
 build.sh     编译、生成应用图标、签名，安装到 ~/Applications/网页快开/
+tests/       检查更新的测试：./tests/run.sh
 ```
 
 ## 原理
@@ -155,6 +157,10 @@ M=~/Applications/网页快开/网页快开管理.app/Contents/MacOS/WebLinkManag
 # 给所有已有入口补写拼音和关键词（从旧版本升级后执行一次）
 "$M" --sync-keywords
 ```
+
+## 检查更新
+
+管理器启动 15 秒后和之后每 12 小时，向 `https://prompt2app.dev/apps/weblink-launcher/latest.json` 发一个普通 GET 请求，不带任何设备标识或参数。有新版本时可以选择下载、跳过此版本或稍后提醒。
 
 ## 常见问题
 
