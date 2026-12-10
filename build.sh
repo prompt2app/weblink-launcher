@@ -2,7 +2,7 @@
 # 编译「网页快开管理.app」并安装到 ~/Applications/网页快开/
 set -e
 SRC="${0:A:h}"
-OUT="$HOME/Applications/网页快开"
+OUT="${OUT:-$HOME/Applications/网页快开}"   # 可用 OUT 指定输出目录；设 RELEASE=1 时不注册到系统、不建索引（打发布包用）
 APP="$OUT/网页快开管理.app"
 BUILD=$(mktemp -d)
 mkdir -p "$OUT" "$BUILD/网页快开管理.app/Contents/MacOS" "$BUILD/网页快开管理.app/Contents/Resources"
@@ -41,7 +41,7 @@ iconutil -c icns "$BUILD/AppIcon.iconset" -o "$B/Contents/Resources/AppIcon.icns
 codesign --force --deep -s - "$B"
 rm -rf "$APP"
 mv "$B" "$APP"
-/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$APP"
-mdimport "$APP"
+[ -n "$RELEASE" ] || /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$APP"
+[ -n "$RELEASE" ] || mdimport "$APP"
 rm -rf "$BUILD"
 echo "已安装: $APP"
