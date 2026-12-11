@@ -1,4 +1,4 @@
-# 网页快开 (weblink-launcher)
+# WebLink 网页快开
 
 在 macOS 上用 Spotlight 快速打开常用网址：输入名称开头几个字，回车，网址就在浏览器里打开。体验接近 Alfred / uTools 的「网页快开」，但不需要常驻任何第三方启动器。
 
