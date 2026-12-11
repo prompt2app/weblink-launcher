@@ -537,7 +537,7 @@ final class Updater: ObservableObject {
         }
         guard isNewerVersion(r.version, than: current) else {
             available = nil
-            if manual { message(tr("已是最新版本", "You're up to date", "最新バージョンです"), tr("网页快开", "Weblink Launcher", "Weblink Launcher") + " \(current)") }
+            if manual { message(tr("已是最新版本", "You're up to date", "最新バージョンです"), tr("WebLink 网页快开", "WebLink", "WebLink") + " \(current)") }
             return
         }
         available = UserDefaults.standard.string(forKey: skipKey) == r.version && !manual ? nil : r
@@ -672,7 +672,10 @@ struct ContentView: View {
         VStack(spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("网页快开").font(.title2.bold())
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text("WebLink").font(.title2.bold())
+                        Text("网页快开").font(.callout).foregroundStyle(.secondary)
+                    }
                     Text("按 ⌘空格，输入名称（或开头几个字母）回车即可打开")
                         .font(.callout).foregroundStyle(.secondary)
                 }
@@ -1004,7 +1007,7 @@ struct WebLinkManagerApp: App {
     }
 
     var body: some Scene {
-        WindowGroup("网页快开") {
+        WindowGroup(tr("WebLink 网页快开", "WebLink", "WebLink")) {
             ContentView().environmentObject(store).environmentObject(updater)
         }
         .windowResizability(.contentMinSize)
