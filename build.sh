@@ -9,7 +9,7 @@ mkdir -p "$OUT" "$BUILD/网页快开管理.app/Contents/MacOS" "$BUILD/网页快
 B="$BUILD/网页快开管理.app"
 
 swiftc -O -parse-as-library -swift-version 5 -target arm64-apple-macosx14.0 \
-  "$SRC/main.swift" -o "$B/Contents/MacOS/WebLinkManager"
+  "$SRC/main.swift" "$SRC/P2AFeedback.swift" -o "$B/Contents/MacOS/WebLinkManager"
 
 cat > "$B/Contents/Info.plist" <<'EOF'
 <?xml version="1.0" encoding="UTF-8"?>

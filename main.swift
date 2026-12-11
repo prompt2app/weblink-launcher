@@ -1011,6 +1011,9 @@ struct WebLinkManagerApp: App {
         .commands {
             CommandGroup(after: .appInfo) {
                 Button(tr("检查更新…", "Check for Updates…", "アップデートを確認…")) { updater.check(manual: true) }
+                Button(tr("反馈问题…", "Send Feedback…", "フィードバックを送る…")) {
+                    P2AFeedback.open(app: "weblink-launcher", version: updater.current, lang: uiLang)
+                }
             }
         }
     }
